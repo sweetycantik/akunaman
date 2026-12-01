@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    package="com.akunaman.app">
+
+    <!-- Satu-satunya izin: internet. Tanpa kamera, mikrofon, kontak, atau storage. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.AkunAman"
+        android:usesCleartextTraffic="false"
+        tools:targetApi="34">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!--
+          WebView jalan di proses terpisah (:webview) supaya tiap profil
+          bisa pakai setDataDirectorySuffix yang berbeda. Proses ini
+          dimatikan setiap kali pindah profil, jadi suffix berikutnya
+          bersih. MainActivity TIDAK PERNAH membuat WebView.
+        -->
+        <activity
+            android:name=".WebActivity"
+            android:exported="false"
+            android:process=":webview"
+            android:configChanges="orientation|screenSize|keyboardHidden|keyboard" />
+
+        <!--
+          v1.4.2: 5 slot proses (:webview1..5) DIHAPUS. v1.4.0/v1.4.1
+          yang memakainya gagal dipasang di HP pengguna ("Ada masalah
+          saat mengurai paket") padahal v1.3.1 tanpa slot terpasang
+          normal — slot itu satu-satunya perubahan struktur manifest
+          sejak versi terakhir yang bisa terpasang, jadi dicurigai
+          sebagai penyebabnya. Auto-Kirim kembali ke SATU proses
+          :webview (di atas) yang dipakai bergantian: kirim ke tiap
+          Muse satu per satu (mode kirim saja, WebView langsung
+          ditutup begitu terkirim), lalu kumpul jawaban satu per
+          satu. Lebih hemat RAM dan manifest kembali sederhana.
+        -->
+        <activity
+            android:name=".GroupChatActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden|keyboard" />
+
+    </application>
+</manifest>
