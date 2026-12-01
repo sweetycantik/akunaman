@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Framework-only: tanpa Material / AppCompat. -->
+    <style name="Theme.AkunAman" parent="@android:style/Theme.Material.Light.DarkActionBar">
+        <item name="android:colorPrimary">#1A73E8</item>
+    </style>
+</resources>
