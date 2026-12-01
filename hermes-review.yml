@@ -1,0 +1,141 @@
+name: Hermes Review
+
+# Hermes di GitHub Actions — TANPA server / VPS sendiri.
+# Runner GitHub (ubuntu-latest) langsung memanggil API Hermes
+# OpenAI-compatible milik pengguna. Key TIDAK ada di repo,
+# hanya di GitHub Secrets repo ini.
+#
+# Default provider (gratis, tanpa kartu kredit, tanpa VPS):
+#   Base URL: https://openrouter.ai/api/v1
+#   Model:    nousresearch/hermes-3-llama-3.1-405b:free  ($0, 131K konteks)
+#   Key:      buat gratis di openrouter.ai (Sign in > API Keys > Create),
+#             lalu simpan sebagai Secret HERMES_API_KEY.
+#             Jangan kirim key lewat chat / commit.
+# Secrets opsional (hanya kalau mau ganti provider):
+#   HERMES_BASE_URL, HERMES_MODEL — kalau kosong, pakai default di atas.
+# Secret wajib:
+#   HERMES_API_KEY
+#
+# Yang dilakukan workflow ini:
+#   1. Build APK dulu (memastikan kode bisa di-build).
+#   2. Ambil git diff PR / push terakhir.
+#   3. Minta Hermes: review perubahan + tulis changelog singkat (ID).
+#   4. Simpan hasil sebagai artifact `hermes-review.md`
+#      dan, kalau ini PR, tempel sebagai komentar PR.
+
+on:
+  pull_request:
+    branches: ["main"]
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  hermes-review:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Build debug APK
+        uses: gradle/gradle-build-action@v3
+        with:
+          gradle-version: 8.7
+          arguments: assembleDebug
+
+      - name: Cek Secrets Hermes
+        id: check
+        run: |
+          if [ -z "${{ secrets.HERMES_API_KEY }}" ]; then
+            echo "missing=true" >> "$GITHUB_OUTPUT"
+            echo "::warning::Secret HERMES_API_KEY belum diisi (openrouter.ai > API Keys). Build tetap lolos, review dilewati."
+          else
+            echo "missing=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Ambil diff untuk direview
+        if: steps.check.outputs.missing == 'false'
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git diff "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}" > diff.txt || git diff HEAD~1 > diff.txt
+          else
+            git diff HEAD~1 > diff.txt || git show HEAD --stat > diff.txt
+          fi
+          # Batasi ukuran supaya tidak melebihi konteks model
+          head -c 12000 diff.txt > diff-truncated.txt
+          wc -c diff-truncated.txt
+
+      - name: Minta review + changelog ke Hermes
+        if: steps.check.outputs.missing == 'false'
+        env:
+          HERMES_BASE_URL: ${{ secrets.HERMES_BASE_URL || 'https://openrouter.ai/api/v1' }}
+          HERMES_MODEL: ${{ secrets.HERMES_MODEL || 'nousresearch/hermes-3-llama-3.1-405b:free' }}
+          HERMES_API_KEY: ${{ secrets.HERMES_API_KEY }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+
+          base = os.environ["HERMES_BASE_URL"].rstrip("/")
+          model = os.environ["HERMES_MODEL"]
+          key = os.environ["HERMES_API_KEY"]
+          with open("diff-truncated.txt", encoding="utf-8", errors="ignore") as f:
+              diff = f.read()
+
+          prompt = (
+              "Kamu adalah reviewer kode untuk aplikasi Android AkunAman (Kotlin, WebView terisolasi, tanpa server). "
+              "Review diff berikut dalam Bahasa Indonesia, singkat dan konkret. Format jawaban:\n"
+              "## Ringkasan perubahan\n## Risiko / hal yang perlu dicek\n## Changelog (3-6 butir, gaya catatan rilis)\n\n"
+              "Diff:\n```diff\n" + diff + "\n```"
+          )
+          body = json.dumps({
+              "model": model,
+              "messages": [
+                  {"role": "system", "content": "Kamu reviewer kode yang teliti, jawab dalam Bahasa Indonesia."},
+                  {"role": "user", "content": prompt},
+              ],
+              "temperature": 0.3,
+          }).encode("utf-8")
+
+          req = urllib.request.Request(
+              f"{base}/chat/completions",
+              data=body,
+              headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"},
+              method="POST",
+          )
+          with urllib.request.urlopen(req, timeout=120) as resp:
+              data = json.loads(resp.read().decode("utf-8"))
+          content = data["choices"][0]["message"]["content"].strip()
+          with open("hermes-review.md", "w", encoding="utf-8") as f:
+              f.write("# Hermes Review — " + os.environ.get("GITHUB_SHA", "")[:7] + "\n\n" + content + "\n")
+          print("Review Hermes tersimpan ke hermes-review.md")
+          PY
+
+      - name: Upload hasil review Hermes
+        if: steps.check.outputs.missing == 'false'
+        uses: actions/upload-artifact@v4
+        with:
+          name: hermes-review
+          path: hermes-review.md
+          if-no-files-found: error
+
+      - name: Komentar hasil review ke PR
+        if: steps.check.outputs.missing == 'false' && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh pr comment "${{ github.event.pull_request.number }}" --body-file hermes-review.md
