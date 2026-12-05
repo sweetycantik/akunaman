@@ -13,7 +13,11 @@ import java.net.URL
  * API lain yang formatnya sama (/v1/chat/completions).
  *
  * Prinsip keamanan:
- * - Hanya https, hanya ke baseUrl yang diisi pengguna sendiri.
+ * - Hanya https ke host PUBLIK (lihat UrlSafety): baseUrl yang diisi
+ *   pengguna ditolak bila mengarah ke localhost, alamat privat
+ *   (RFC 1918), link-local, atau endpoint metadata cloud — dicek saat
+ *   disimpan (Stores.addApiParticipant) dan di sini sebelum request
+ *   (termasuk resolve DNS). Ini menutup SSRF VULN-0001 (Strix).
  * - API key hanya dikirim sebagai header Authorization ke host itu,
  *   tidak pernah ditulis ke log, tidak pernah disimpan di chat history.
  * - Tidak ada auto-retry yang mengulang kirim tanpa batas (maks 1x).
@@ -40,6 +44,14 @@ object HermesClient {
         history: List<ChatMessage>,
         userPrompt: String
     ): ApiResult {
+        // Pertahanan kedua (VULN-0001): validasi ulang lengkap termasuk
+        // DNS sebelum request. Fungsi ini jalan di thread latar (lihat
+        // pemanggil di GroupChatActivity), jadi resolve DNS aman di sini.
+        // Menangkap hostname yang resolve ke IP privat — yang lolos dari
+        // cek simpan (cek simpan tanpa DNS supaya aman di UI thread).
+        UrlSafety.validateApiBaseUrlWithDns(baseUrl).onFailure { e ->
+            return ApiResult(false, e.message ?: "Base URL API tidak diizinkan.")
+        }
         return runCatching {
             val url = URL("$baseUrl/chat/completions")
             val conn = (url.openConnection() as HttpURLConnection).apply {

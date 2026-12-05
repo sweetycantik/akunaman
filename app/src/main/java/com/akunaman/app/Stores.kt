@@ -107,9 +107,10 @@ object Stores {
         if (n.isEmpty() || url.isEmpty() || m.isEmpty() || apiKey.isBlank()) {
             return Result.failure(IllegalArgumentException("Nama, URL, model, dan API key wajib diisi"))
         }
-        if (!url.startsWith("https://")) {
-            return Result.failure(IllegalArgumentException("Base URL harus https://"))
-        }
+        // VULN-0001 (SSRF): validasi base URL sebelum disimpan — wajib https,
+        // tolak localhost / alamat privat / link-local / metadata cloud.
+        // Tanpa DNS di sini (UI thread); cek DNS lengkap di HermesClient.chat().
+        UrlSafety.validateApiBaseUrl(url).onFailure { return Result.failure(it) }
         val p = ApiParticipant(UUID.randomUUID().toString(), n, url, m)
         val list = listApiParticipants(ctx).toMutableList()
         list.add(p)
