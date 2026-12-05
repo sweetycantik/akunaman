@@ -1,0 +1,39 @@
+name: strix-penetration-test
+
+on:
+  workflow_dispatch:
+    inputs:
+      scan_mode:
+        description: "Scan mode"
+        required: false
+        default: "quick"
+        type: choice
+        options:
+          - quick
+          - standard
+          - deep
+
+jobs:
+  security-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Install Strix
+        run: curl -sSL https://strix.ai/install | bash
+
+      - name: Run Strix (quick, headless, budget kecil)
+        env:
+          STRIX_LLM: ${{ secrets.STRIX_LLM }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+        run: strix -n -t ./ --scan-mode ${{ inputs.scan_mode }} --max-budget 10
+
+      - name: Upload Strix results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: strix-runs
+          path: strix_runs/
+          if-no-files-found: warn
