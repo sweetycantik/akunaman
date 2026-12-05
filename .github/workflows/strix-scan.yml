@@ -22,6 +22,11 @@ jobs:
           fetch-depth: 0
 
       - name: Install Strix
+        env:
+          # Pin versi agar installer tidak perlu panggil GitHub API
+          # (api.github.com tanpa auth sering kena rate-limit 403 di runner
+          # bersama, dan installer gagal "Failed to fetch version information").
+          VERSION: 1.8.0
         run: curl -sSL https://strix.ai/install | bash
 
       - name: Run Strix (quick, headless, budget kecil)
